@@ -622,6 +622,7 @@
         var oldPrompt = resultsSection.querySelector('.results-prompt');
         if (oldPrompt) oldPrompt.remove();
         if (loadingState) loadingState.classList.remove('hidden');
+        if (window.FoodLoader) FoodLoader.start({ photo: !!(lastPayload && lastPayload.image) });
         resultsSection.classList.add('results-loading');
         resultsSection.classList.remove('hidden');
 
@@ -1164,6 +1165,7 @@
                 lastResultText = '';
                 quickMorphToHistory();
                 if (loadingState) loadingState.classList.add('hidden');
+                if (window.FoodLoader) FoodLoader.stop();
                 if (foodInput) {
                     setTimeout(function () {
                         foodInput.focus();
@@ -1849,6 +1851,9 @@
     }
 
     function showResults(html, isError) {
+        // Finish the loading animation and progress bar
+        if (window.FoodLoader) FoodLoader.stop();
+
         // Temporarily hide hero/beard that may have been set before this call
         // so we measure only the loading-state height
         if (calorieHero) calorieHero.classList.add('hidden');

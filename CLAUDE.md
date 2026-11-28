@@ -30,6 +30,7 @@ Personal calorie estimation web app with Gemini AI, optimized for LoseIt logging
 | `tokens.js` | Design token system — primitives + semantic, light/dark |
 | `styles.css` | Global styles using CSS custom properties from tokens |
 | `app.js` | Client-side logic — form handling, image compression, localStorage history |
+| `food-loader.js` | Loading state — morphing food shapes (spring physics), step messages, top-edge progress bar. Started in `beginLoading()`, stopped in `showResults()` |
 | `schema.sql` | MySQL CREATE TABLE statements |
 | `data/api_usage.json` | Daily API call counter (per model) |
 

@@ -171,9 +171,16 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
         <!-- Results area (also used for loading state) -->
         <section id="results" class="results hidden" aria-live="polite">
             <div id="calorie-hero" class="calorie-hero hidden"></div>
+            <div id="loading-bar" class="loading-bar hidden" aria-hidden="true"><span class="loading-bar-fill"></span></div>
             <div id="loading-state" class="loading-state hidden">
-                <div class="loading-spinner-large"></div>
-                <p class="loading-text">Estimating calories...</p>
+                <svg class="food-loader" viewBox="0 0 100 100" aria-hidden="true">
+                    <ellipse class="food-loader-shadow" cx="50" cy="94" rx="22" ry="3"></ellipse>
+                    <g class="food-loader-body">
+                        <path class="food-loader-shape"></path>
+                    </g>
+                </svg>
+                <p class="loading-text" aria-hidden="true">Reading your meal…</p>
+                <span class="visually-hidden">Estimating calories</span>
             </div>
             <div id="results-content" class="results-content"></div>
             <div id="results-beard" class="results-beard hidden">
@@ -323,6 +330,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'logout') {
     <script>window.APP_MOCK = <?php echo json_encode($mockMode); ?>;</script>
     <script src="<?php echo asset_url('tokens.js'); ?>"></script>
     <script src="<?php echo asset_url('tooltips.js'); ?>"></script>
+    <script src="<?php echo asset_url('food-loader.js'); ?>"></script>
     <script src="<?php echo asset_url('app.js'); ?>"></script>
 </body>
 </html>
