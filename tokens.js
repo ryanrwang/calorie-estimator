@@ -89,6 +89,24 @@
                 700:  '#1D4ED8',
                 900:  '#1E3A5F',
             },
+
+            // Food colors — used only by the loading animation
+            brown: {
+                300:  '#E3B47C',
+                400:  '#D4A056',
+                800:  '#5C3310',
+            },
+            lime: {
+                200:  '#D9F99D',
+            },
+            pink: {
+                300:  '#F9A8D4',
+                400:  '#F472B6',
+            },
+            whiteAlpha: {
+                30:   'rgba(255, 255, 255, 0.3)',
+                45:   'rgba(255, 255, 255, 0.45)',
+            },
         },
 
         // 4px base spacing grid
@@ -247,6 +265,24 @@
                     bg:   primitives.color.gray[900],
                     text: primitives.color.white,
                 },
+                // Loading animation food shapes
+                food: {
+                    apple:  primitives.color.red[500],
+                    berry:  primitives.color.red[600],
+                    yellow: primitives.color.yellow[400],
+                    orange: primitives.color.orange[400],
+                    leaf:   primitives.color.green[600],
+                    skin:   primitives.color.green[700],
+                    flesh:  primitives.color.lime[200],
+                    golden: primitives.color.brown[400],
+                    bun:    primitives.color.brown[300],
+                    brown:  primitives.color.brown[800],
+                    egg:    primitives.color.orange[200],
+                    cream:  primitives.color.orange[50],
+                    pink:   primitives.color.pink[300],
+                    blue:   primitives.color.blue[400],
+                    shine:  primitives.color.whiteAlpha[45],
+                },
             },
         },
 
@@ -310,6 +346,23 @@
                     bg:   primitives.color.gray[100],
                     text: primitives.color.gray[900],
                 },
+                food: {
+                    apple:  primitives.color.red[400],
+                    berry:  primitives.color.red[500],
+                    yellow: primitives.color.yellow[400],
+                    orange: primitives.color.orange[400],
+                    leaf:   primitives.color.green[500],
+                    skin:   primitives.color.green[600],
+                    flesh:  primitives.color.lime[200],
+                    golden: primitives.color.brown[400],
+                    bun:    primitives.color.brown[300],
+                    brown:  primitives.color.brown[800],
+                    egg:    primitives.color.orange[200],
+                    cream:  primitives.color.orange[50],
+                    pink:   primitives.color.pink[400],
+                    blue:   primitives.color.blue[400],
+                    shine:  primitives.color.whiteAlpha[30],
+                },
             },
         },
 
@@ -335,6 +388,11 @@
             '2xl': { fontSize: primitives.fontSize['2xl'], lineHeight: primitives.lineHeight.tight, fontWeight: primitives.fontWeight.bold },
             '3xl': { fontSize: primitives.fontSize['3xl'], lineHeight: primitives.lineHeight.tight, fontWeight: primitives.fontWeight.bold },
             '4xl': { fontSize: primitives.fontSize['4xl'], lineHeight: primitives.lineHeight.tight, fontWeight: primitives.fontWeight.bold },
+        },
+
+        size: {
+            loaderShape: primitives.spacing[80],
+            progressBar: primitives.spacing[2],
         },
 
         radius: {
@@ -404,6 +462,7 @@
     // Build theme-independent semantic tokens (spacing, radius, etc.)
     var themeIndependent = {
         spacing: semantic.spacing,
+        size: semantic.size,
         radius: semantic.radius,
         shadow: semantic.shadow,
         transition: semantic.transition,

@@ -15,6 +15,7 @@ Personal calorie estimation web app with Gemini AI, optimized for LoseIt logging
 - **Mac:** PHP is installed via Homebrew at `/opt/homebrew/bin/php`
 - `.claude/launch.json` has two configs: `calories-mac` (Homebrew PHP via bash) and `calories-win` (WinGet PHP direct). Use the one matching the current OS with `preview_start`
 - The Gemini API calls require the server to have outbound HTTPS access (Bluehost does)
+- To watch the loading animation in mock mode, open `index.php?mock=1&mock_delay=30` (seconds, max 120; `mock_delay=0` goes back to the normal 1.5–2s). It is kept in the session
 
 ## Key Files
 | File | Purpose |
@@ -30,6 +31,7 @@ Personal calorie estimation web app with Gemini AI, optimized for LoseIt logging
 | `tokens.js` | Design token system — primitives + semantic, light/dark |
 | `styles.css` | Global styles using CSS custom properties from tokens |
 | `app.js` | Client-side logic — form handling, image compression, localStorage history |
+| `food-loader.js` | Loading state — morphing food shapes (spring physics), step messages, top-edge progress bar. Started in `beginLoading()`, stopped in `showResults()` |
 | `schema.sql` | MySQL CREATE TABLE statements |
 | `data/api_usage.json` | Daily API call counter (per model) |
 

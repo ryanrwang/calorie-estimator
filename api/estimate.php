@@ -229,8 +229,11 @@ if ($provider === 'anthropic' && !is_logged_in()) {
 // --- Mock mode ---
 
 if (is_mock_mode()) {
-    // Simulate API latency
-    usleep(rand(1500, 2000) * 1000);
+    // Simulate API latency (?mock_delay=<seconds> on the page overrides it)
+    $mockDelayMs = !empty($_SESSION['mock_delay']) ? (int)$_SESSION['mock_delay'] * 1000 : rand(1500, 2000);
+    // Windows counts sleep toward max_execution_time (30s by default)
+    set_time_limit((int)ceil($mockDelayMs / 1000) + 30);
+    usleep($mockDelayMs * 1000);
 
     $resultText = mock_generate_response($inputText, $modelId);
 
