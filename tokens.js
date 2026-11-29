@@ -103,6 +103,10 @@
                 300:  '#F9A8D4',
                 400:  '#F472B6',
             },
+            whiteAlpha: {
+                30:   'rgba(255, 255, 255, 0.3)',
+                45:   'rgba(255, 255, 255, 0.45)',
+            },
         },
 
         // 4px base spacing grid
@@ -277,7 +281,7 @@
                     cream:  primitives.color.orange[50],
                     pink:   primitives.color.pink[300],
                     blue:   primitives.color.blue[400],
-                    shine:  'rgba(255, 255, 255, 0.45)',
+                    shine:  primitives.color.whiteAlpha[45],
                 },
             },
         },
@@ -357,7 +361,7 @@
                     cream:  primitives.color.orange[50],
                     pink:   primitives.color.pink[400],
                     blue:   primitives.color.blue[400],
-                    shine:  'rgba(255, 255, 255, 0.3)',
+                    shine:  primitives.color.whiteAlpha[30],
                 },
             },
         },

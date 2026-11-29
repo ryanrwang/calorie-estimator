@@ -622,7 +622,12 @@
         var oldPrompt = resultsSection.querySelector('.results-prompt');
         if (oldPrompt) oldPrompt.remove();
         if (loadingState) loadingState.classList.remove('hidden');
-        if (window.FoodLoader) FoodLoader.start({ photo: !!(lastPayload && lastPayload.image) });
+        if (window.FoodLoader) {
+            FoodLoader.start({
+                photo: !!(lastPayload && lastPayload.image),
+                model: lastPayload ? lastPayload.model : selectedModel
+            });
+        }
         resultsSection.classList.add('results-loading');
         resultsSection.classList.remove('hidden');
 
@@ -645,13 +650,16 @@
 
     function submitEstimate(payload) {
         lastPayload = payload;
+        // Set once the reply (or error) has been shown, so a late morph
+        // callback can't start the loader on top of it
+        var replied = false;
 
         if (resultsShowing && !resultsSection.classList.contains('hidden')) {
             // Results currently showing — morph into history card, then load
             compactInput();
 
             morphResultToHistory(function () {
-                beginLoading();
+                if (!replied) beginLoading();
             });
         } else {
             // First submit — compact input, nudge history, show loading
@@ -671,6 +679,7 @@
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
+            replied = true;
             if (data.usage) {
                 // In mock mode, accumulate fake bumps on top of cached usage
                 if (window.APP_MOCK && data.mock_bump && cachedUsage) {
@@ -775,6 +784,7 @@
             }
         })
         .catch(function (err) {
+            replied = true;
             var errorHtml = '<p class="error-text">Connection error. Check your internet and try again.</p>';
             errorHtml += '<button type="button" class="retry-btn" id="retry-btn">Try Again</button>';
             showResults(errorHtml, true);

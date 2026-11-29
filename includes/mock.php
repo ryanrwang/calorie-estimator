@@ -28,6 +28,17 @@ function is_mock_mode() {
         $_SESSION['mock_mode'] = $_GET['mock'] === '1';
     }
 
+    // ?mock_delay=<seconds> makes mock replies slow, to watch the loading state.
+    // 0 or an empty value goes back to the normal 1.5–2s.
+    if (isset($_GET['mock_delay'])) {
+        $seconds = max(0, min(120, (int)$_GET['mock_delay']));
+        if ($seconds > 0) {
+            $_SESSION['mock_delay'] = $seconds;
+        } else {
+            unset($_SESSION['mock_delay']);
+        }
+    }
+
     // Session override takes priority
     if (isset($_SESSION['mock_mode'])) {
         return (bool)$_SESSION['mock_mode'];

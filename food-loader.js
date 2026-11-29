@@ -2,8 +2,10 @@
  * Food loader — morphing food silhouettes for the estimate loading state.
  *
  * Each food is a star-shaped outline sampled as N radii around the SVG
- * centre, plus up to SLOTS detail ellipses (seeds, chips, leaves, ...).
- * Every radius and ellipse property is a damped spring, so moving from one
+ * centre, plus up to SLOTS details (seeds, chips, leaves, burger layers, ...).
+ * A detail is an ellipse or, for flat layers, a pill; it is drawn as a
+ * rounded rect so the two can morph into each other.
+ * Every radius and detail property is a damped spring, so moving from one
  * food to the next overshoots a little and settles. The morph ripples round
  * the outline from a random side, and the body squashes on each change.
  * Colours come from --color-food-* tokens and blend via CSS fill transitions.
@@ -11,24 +13,32 @@
  * Also drives the step text under the shape and the thin progress bar on
  * the top edge of the results card.
  *
- * API: FoodLoader.start({ photo: bool }), FoodLoader.stop()
+ * API: FoodLoader.start({ photo: bool, model: 'flash' | 'sonnet' }), FoodLoader.stop()
  */
 (function () {
     'use strict';
 
     var N = 72;                 // outline points
-    var SLOTS = 8;              // detail ellipses
+    var SLOTS = 8;              // detail shapes
+    var P = 6;                  // detail springs: cx, cy, rx, ry, rotation, roundness
     var C = 50;                 // viewBox centre
     var TAU = Math.PI * 2;
     var SVG_NS = 'http://www.w3.org/2000/svg';
 
     var SHAPE_MS = 1900;        // time on each food
-    var TEXT_MS = 2800;         // time on each step message
-    var SLOW_MS = 24000;        // after this, say it is taking longer
     var WAVE_S = 0.14;          // morph ripples round the outline over this long
     var RAMP_S = 0.18;          // each point eases to its new target over this long
-    var BAR_TAU = 8;            // seconds; bar is ~74% at 12s and never quite fills
-    var BAR_MAX = 0.95;
+    var BAR_MAX = 0.95;         // bar never quite fills until the reply arrives
+
+    // Per-model pacing. Flash replies in ~16s; Sonnet with web search often
+    // takes 30–60s, so its messages and bar move more slowly.
+    //   textMs: time on each step message
+    //   slowMs: after this, say it is taking longer
+    //   barTau: seconds; bar reaches ~60% of BAR_MAX at barTau
+    var TIMING = {
+        flash:  { textMs: 2800, slowMs: 24000, barTau: 8 },
+        sonnet: { textMs: 6000, slowMs: 60000, barTau: 20 }
+    };
 
     // Spring constants (stiffness, damping) — underdamped for a little overshoot
     var K_EDGE = 170, D_EDGE = 15;
@@ -37,6 +47,7 @@
     var K_SQUASH = 220, D_SQUASH = 12;
 
     var FADE_MS = parseInt((window.TOKENS && window.TOKENS.primitives.duration.slow) || '300', 10);
+    var BAR_FADE_MS = parseInt((window.TOKENS && window.TOKENS.primitives.duration.slower) || '500', 10);
 
     var STEPS_TEXT = [
         'Reading your meal…',
@@ -67,15 +78,6 @@
     function ellipseR(a, rx, ry) {
         var c = Math.cos(a), s = Math.sin(a);
         return rx * ry / Math.sqrt(ry * ry * c * c + rx * rx * s * s);
-    }
-
-    // Distance from the centre to the far side of a circle along angle a
-    function circleHit(ox, oy, R, a) {
-        var dx = Math.cos(a), dy = Math.sin(a);
-        var px = ox - C, py = oy - C;
-        var b = dx * px + dy * py;
-        var disc = b * b - (px * px + py * py - R * R);
-        return disc < 0 ? 0 : b + Math.sqrt(disc);
     }
 
     // Distance from the centre to the farthest polygon edge along angle a
@@ -122,14 +124,32 @@
         return smooth(r, passes);
     }
 
-    // Rotate detail ellipses [cx, cy, rx, ry, rotDeg, colour] about the centre
+    // Convex hull (monotone chain) of a point list, counter-clockwise
+    function hull(pts) {
+        pts = pts.slice().sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+        function cross(o, p, q) { return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]); }
+        var lower = [], upper = [], i;
+        for (i = 0; i < pts.length; i++) {
+            while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pts[i]) <= 0) lower.pop();
+            lower.push(pts[i]);
+        }
+        for (i = pts.length - 1; i >= 0; i--) {
+            while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pts[i]) <= 0) upper.pop();
+            upper.push(pts[i]);
+        }
+        return lower.slice(0, -1).concat(upper.slice(0, -1));
+    }
+
+    // Rotate details [cx, cy, rx, ry, rotDeg, colour, pill?] about the centre
     function rotateDetails(list, deg) {
         var a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
         return list.map(function (d) {
             var x = d[0] - C, y = d[1] - C;
-            return [C + x * c - y * s, C + x * s + y * c, d[2], d[3], d[4] + deg, d[5]];
+            return [C + x * c - y * s, C + x * s + y * c, d[2], d[3], d[4] + deg].concat(d.slice(5));
         });
     }
+
+    var PILL = 'pill';          // 7th detail field: flat-ended layer instead of an ellipse
 
     // ── Foods ──
     // Angles are SVG-style: 0 = right, +PI/2 = down, -PI/2 = up.
@@ -137,6 +157,7 @@
     var UP = -Math.PI / 2, DOWN = Math.PI / 2;
 
     var carrotPhi = Math.atan2(28 - 82, 70 - 20);
+    var AVOCADO_HULL = hull(arc(50, 62, 25, 25, 0, TAU, 48).concat(arc(50, 33, 15, 15, 0, TAU, 32)));
 
     var FOODS = [
         {   // Apple
@@ -160,30 +181,33 @@
                 [40, 41, 7, 3, -20, 'shine']
             ]
         },
-        {   // Avocado half
+        {   // Avocado half — pear outline (hull of a wide base and a narrow top),
+            // flesh in three overlapping pieces so it has no waist
             color: 'skin', tilt: -2,
             r: sample(function (a) {
-                return Math.max(circleHit(50, 60, 25, a), circleHit(50, 33, 16, a));
-            }, -18, 2),
+                return polygonHit(AVOCADO_HULL, a);
+            }, -18, 1),
             details: rotateDetails([
-                [50, 59, 20, 21, 0, 'flesh'],
-                [50, 36, 12, 13, 0, 'flesh'],
-                [50, 62, 10, 11, 0, 'brown']
+                [50, 61.5, 20, 20, 0, 'flesh'],
+                [50, 45, 14, 9, 0, 'flesh'],
+                [50, 35, 11, 11, 0, 'flesh'],
+                [50, 63, 10.5, 10.5, 0, 'brown']
             ], -18)
         },
-        {   // Donut
-            color: 'pink', tilt: 5,
+        {   // Donut — golden dough, pink icing, dough showing round the hole
+            color: 'golden', tilt: 5,
             r: sample(function (a) {
-                return 32 + 1.2 * Math.sin(6 * a + 0.5) + 0.8 * Math.sin(9 * a);
+                return 32 + 0.5 * Math.sin(5 * a + 0.5);
             }, 0, 1),
             details: [
-                [50, 50, 10, 10, 0, 'surface'],
-                [36, 36, 3.2, 1, 30, 'yellow'],
-                [60, 32, 3.2, 1, -40, 'blue'],
-                [68, 52, 3.2, 1, 70, 'cream'],
-                [58, 68, 3.2, 1, 10, 'yellow'],
-                [38, 64, 3.2, 1, -60, 'blue'],
-                [30, 50, 3.2, 1, 80, 'cream']
+                [50, 49.5, 28.5, 27.5, 10, 'pink'],
+                [50, 50, 11.5, 11.5, 0, 'golden'],
+                [50, 50, 9, 9, 0, 'surface'],
+                [36, 37, 3.2, 1, 30, 'yellow'],
+                [61, 33, 3.2, 1, -40, 'blue'],
+                [67, 55, 3.2, 1, 70, 'cream'],
+                [52, 68, 3.2, 1, 10, 'yellow'],
+                [33, 57, 3.2, 1, -60, 'blue']
             ]
         },
         {   // Chocolate chip cookie
@@ -241,33 +265,37 @@
                 [38, 60, 1.4, 2.2, 15, 'yellow']
             ]
         },
-        {   // Burger
+        {   // Burger — domed top bun, flat bottom bun; patty, cheese and lettuce
+            // are flat pills drawn bottom-up so each band shows
             color: 'bun', tilt: -2,
             r: smooth(sample(function (a) {
-                var pts = arc(50, 46, 34, 28, Math.PI, TAU, 20)
-                    .concat([[84, 64]])
-                    .concat(arc(76, 64, 8, 8, 0, Math.PI / 2, 6))
-                    .concat(arc(24, 64, 8, 8, Math.PI / 2, Math.PI, 6));
+                var pts = arc(50, 54, 32, 28, Math.PI, TAU, 24)
+                    .concat(arc(76, 73, 6, 6, 0, Math.PI / 2, 6))
+                    .concat(arc(24, 73, 6, 6, Math.PI / 2, Math.PI, 6));
                 return polygonHit(pts, a);
             }, 0, 0), 1),
             details: [
-                [50, 50, 37, 3.5, 0, 'leaf'],
-                [50, 57, 36, 5, 0, 'brown'],
-                [40, 30, 2.4, 1.3, -20, 'cream'],
-                [54, 25, 2.4, 1.3, 15, 'cream'],
-                [64, 33, 2.4, 1.3, -10, 'cream']
+                [50, 63, 34, 5, 0, 'brown', PILL],
+                [50, 58.5, 32.5, 2.2, 0, 'yellow', PILL],
+                [63, 61.5, 2.6, 3.4, 0, 'yellow'],
+                [50, 55.5, 35, 2.8, 0, 'leaf', PILL],
+                [39, 39, 2.4, 1.3, -25, 'cream'],
+                [51, 33, 2.4, 1.3, 10, 'cream'],
+                [62, 40, 2.4, 1.3, 30, 'cream'],
+                [49, 45, 2.4, 1.3, -5, 'cream']
             ]
         },
-        {   // Pizza slice
+        {   // Pizza slice — straight top under a thick crust, pointed tip
             color: 'yellow', tilt: 3,
             r: smooth(sample(function (a) {
-                return polygonHit(arc(50, 36, 34, 18, Math.PI + 0.25, TAU - 0.25, 18).concat([[50, 86]]), a);
-            }, 0, 0), 2),
+                return polygonHit([[17, 32], [83, 32], [50, 84]], a);
+            }, 0, 0), 1),
             details: [
-                [50, 25, 25, 6, 0, 'bun'],
-                [42, 42, 5.5, 5.5, 0, 'apple'],
-                [58, 45, 5, 5, 0, 'apple'],
-                [50, 61, 4.5, 4.5, 0, 'apple']
+                [50, 31, 35, 6, 0, 'golden', PILL],
+                [39, 45, 5, 5, 0, 'apple'],
+                [59, 47, 5, 5, 0, 'apple'],
+                [49, 62, 4.2, 4.2, 0, 'apple'],
+                [57, 58, 2.8, 1.4, 35, 'leaf']
             ]
         }
     ];
@@ -284,10 +312,14 @@
     var rafId = null;
     var intervalId = null;
     var swapTimer = null;
+    var barTimer = null;
     var t0 = 0, lastT = 0;
     var foodIdx = 0, shapesShown = 0;
     var stepShown = -1;
+    var slowShown = false;
+    var pendingText = null;
     var photo = false;
+    var timing = TIMING.flash;
 
     var cur = [], vel = [], from = [], to = [], delay = [];
     var switchAt = 0;
@@ -311,17 +343,20 @@
         };
         els.barFill = els.bar ? els.bar.querySelector('.loading-bar-fill') : null;
         for (var i = 0; i < SLOTS; i++) {
-            var e = document.createElementNS(SVG_NS, 'ellipse');
+            var e = document.createElementNS(SVG_NS, 'rect');
             e.setAttribute('class', 'food-loader-detail');
             body.appendChild(e);
             dots.push({
                 el: e,
-                cur: [C, C, 0, 0, 0], vel: [0, 0, 0, 0, 0],
-                from: [C, C, 0, 0, 0], target: [C, C, 0, 0, 0]
+                cur: restDetail(), vel: [0, 0, 0, 0, 0, 0],
+                from: restDetail(), target: restDetail()
             });
         }
         return els;
     }
+
+    // A hidden detail: zero size at the centre, ellipse-round
+    function restDetail() { return [C, C, 0, 0, 0, 1]; }
 
     function setFood(idx, snap) {
         var food = FOODS[idx];
@@ -339,20 +374,21 @@
             var d = dots[s], det = food.details[s];
             d.from = d.target.slice();
             if (det) {
+                var round = det[6] === PILL ? 0 : 1;
                 // A hidden slot grows in place instead of sliding across
                 if (d.cur[2] < 0.5 || snap) {
-                    d.cur[0] = det[0]; d.cur[1] = det[1]; d.cur[4] = det[4];
-                    d.from = [det[0], det[1], 0, 0, det[4]];
+                    d.cur[0] = det[0]; d.cur[1] = det[1]; d.cur[4] = det[4]; d.cur[5] = round;
+                    d.from = [det[0], det[1], 0, 0, det[4], round];
                 }
-                d.target = [det[0], det[1], det[2], det[3], det[4]];
+                d.target = [det[0], det[1], det[2], det[3], det[4], round];
                 d.el.style.fill = colorVar(det[5]);
             } else {
-                d.target = [d.cur[0], d.cur[1], 0, 0, d.cur[4]];
+                d.target = [d.cur[0], d.cur[1], 0, 0, d.cur[4], d.cur[5]];
             }
             if (snap) {
                 d.cur = d.target.slice();
                 d.from = d.target.slice();
-                d.vel = [0, 0, 0, 0, 0];
+                d.vel = [0, 0, 0, 0, 0, 0];
             }
         }
 
@@ -382,7 +418,7 @@
         kd = kd * kd * (3 - 2 * kd);
         for (i = 0; i < SLOTS; i++) {
             var dot = dots[i];
-            for (j = 0; j < 5; j++) {
+            for (j = 0; j < P; j++) {
                 var goal = dot.from[j] + (dot.target[j] - dot.from[j]) * kd;
                 res = spring(dot.cur[j], dot.vel[j], goal, K_DOT, D_DOT, dt);
                 dot.cur[j] = res[0]; dot.vel[j] = res[1];
@@ -416,11 +452,16 @@
         for (var i = 0; i < SLOTS; i++) {
             var c = dots[i].cur;
             var rx = Math.max(0, c[2]), ry = Math.max(0, c[3]);
+            // Corner radii: full half-sizes draw an exact ellipse; the shorter
+            // half-size on both axes draws a pill. Roundness blends between them.
+            var k = Math.min(1, Math.max(0, c[5])), m = Math.min(rx, ry);
             var e = dots[i].el;
-            e.setAttribute('cx', c[0].toFixed(2));
-            e.setAttribute('cy', c[1].toFixed(2));
-            e.setAttribute('rx', rx.toFixed(2));
-            e.setAttribute('ry', ry.toFixed(2));
+            e.setAttribute('x', (c[0] - rx).toFixed(2));
+            e.setAttribute('y', (c[1] - ry).toFixed(2));
+            e.setAttribute('width', (2 * rx).toFixed(2));
+            e.setAttribute('height', (2 * ry).toFixed(2));
+            e.setAttribute('rx', (m + (rx - m) * k).toFixed(2));
+            e.setAttribute('ry', (m + (ry - m) * k).toFixed(2));
             e.setAttribute('transform', 'rotate(' + c[4].toFixed(2) + ' ' + c[0].toFixed(2) + ' ' + c[1].toFixed(2) + ')');
         }
         var bob = reduced ? 0 : Math.sin(t * 2.6) * 1.6;
@@ -433,13 +474,16 @@
 
     function setText(txt) {
         var el = els.text;
-        if (!el || el.textContent === txt) return;
+        // Already showing or fading to this text — restarting the fade would keep it hidden
+        if (!el || txt === pendingText || (pendingText === null && el.textContent === txt)) return;
         clearTimeout(swapTimer);
-        if (reduced) { el.textContent = txt; return; }
+        if (reduced) { el.textContent = txt; pendingText = null; return; }
+        pendingText = txt;
         el.classList.add('is-swapping');
         swapTimer = setTimeout(function () {
             el.textContent = txt;
             el.classList.remove('is-swapping');
+            pendingText = null;
         }, FADE_MS);
     }
 
@@ -451,9 +495,12 @@
     // Timing shared by both modes: messages, food changes, progress bar
     function schedule(t) {
         var ms = t * 1000;
-        var si = Math.min(STEPS_TEXT.length - 1, Math.floor(ms / TEXT_MS));
-        if (ms > SLOW_MS) {
-            setText(SLOW_TEXT);
+        var si = Math.min(STEPS_TEXT.length - 1, Math.floor(ms / timing.textMs));
+        if (ms > timing.slowMs) {
+            if (!slowShown) {
+                slowShown = true;
+                setText(SLOW_TEXT);
+            }
         } else if (si !== stepShown) {
             stepShown = si;
             setText(textFor(si));
@@ -475,15 +522,15 @@
             }
         }
         if (els.barFill) {
-            var p = BAR_MAX * (1 - Math.exp(-t / BAR_TAU));
+            var p = BAR_MAX * (1 - Math.exp(-t / timing.barTau));
             els.barFill.style.transform = 'scaleX(' + p.toFixed(4) + ')';
         }
     }
 
     function frame(now) {
         if (!running) return;
-        // Loading state hidden by another path (error, collapse) — stop drawing
-        if (els.state.classList.contains('hidden')) { halt(); return; }
+        // Loading state hidden by another path (error, collapse) — finish up
+        if (els.state.classList.contains('hidden')) { stop(); return; }
         var t = (now - t0) / 1000;
         var dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
         lastT = now;
@@ -496,7 +543,7 @@
 
     function tickReduced() {
         if (!running) return;
-        if (els.state.classList.contains('hidden')) { halt(); return; }
+        if (els.state.classList.contains('hidden')) { stop(); return; }
         schedule((performance.now() - t0) / 1000);
     }
 
@@ -511,8 +558,12 @@
         if (!initEls()) return;
         halt();
         clearTimeout(swapTimer);
+        clearTimeout(barTimer);
         opts = opts || {};
         photo = !!opts.photo;
+        timing = TIMING[opts.model] || TIMING.flash;
+        slowShown = false;
+        pendingText = null;
         reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
         t0 = performance.now();
@@ -532,9 +583,9 @@
         // Grow the first food from a point (instantly with reduced motion)
         for (var i = 0; i < N; i++) { cur[i] = 0; vel[i] = 0; to[i] = 0; }
         for (var s = 0; s < SLOTS; s++) {
-            dots[s].cur = [C, C, 0, 0, 0];
-            dots[s].target = [C, C, 0, 0, 0];
-            dots[s].vel = [0, 0, 0, 0, 0];
+            dots[s].cur = restDetail();
+            dots[s].target = restDetail();
+            dots[s].vel = [0, 0, 0, 0, 0, 0];
         }
         squash.x = 1; squash.v = 0;
         setFood(foodIdx, reduced);
@@ -549,12 +600,18 @@
         }
     }
 
-    // Finish: fill the bar, fade it out, stop the animation
+    // Finish: fill the bar, fade it out, then hide it; stop the animation.
+    // Every way out of the loading state ends here, so the bar never sticks.
     function stop() {
         if (!els) return;
-        var wasRunning = running || (els.bar && !els.bar.classList.contains('is-done') && !els.bar.classList.contains('hidden'));
         halt();
-        if (wasRunning && els.bar) els.bar.classList.add('is-done');
+        if (!els.bar || els.bar.classList.contains('hidden') || els.bar.classList.contains('is-done')) return;
+        els.bar.classList.add('is-done');
+        clearTimeout(barTimer);
+        barTimer = setTimeout(function () {
+            els.bar.classList.add('hidden');
+            els.bar.classList.remove('is-done');
+        }, reduced ? 0 : BAR_FADE_MS);
     }
 
     window.FoodLoader = { start: start, stop: stop };
